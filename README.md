@@ -1,4 +1,4 @@
-# Scalable WebSocket Chat System with Redis Pub/Sub
+# Scalable WebSockets  with Redis Pub/Sub
 
 A horizontally scalable real-time chat system using WebSockets and Redis Pub/Sub.
 
