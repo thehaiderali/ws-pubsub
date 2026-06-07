@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Scalable Chat · WebSocket + Redis PubSub</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    font-family: Georgia, serif;
+    font-size: 18px;
+    line-height: 1.6;
+    color: #111;
+    background: #fff;
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 40px 30px;
+  }
+
+  h1 {
+    font-size: 42px;
+    font-weight: bold;
+    border-bottom: 4px solid #111;
+    padding-bottom: 14px;
+    margin-bottom: 8px;
+  }
+
+  .subtitle {
+    font-size: 18px;
+    color: #444;
+    margin-bottom: 40px;
+    font-style: italic;
+  }
+
+  .chat-container {
+    border: 3px solid #111;
+    background: #fff;
+    margin: 30px 0 20px 0;
+    overflow: hidden;
+  }
+
+  .chat-header {
+    background: #111;
+    color: #fff;
+    padding: 14px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-bottom: 1px solid #333;
+  }
+
+  .chat-header h2 {
+    font-size: 22px;
+    font-weight: bold;
+    margin: 0;
+    border: none;
+    padding: 0;
+    color: #fff;
+  }
+
+  .status-area {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-family: 'Courier New', monospace;
+    font-size: 14px;
+  }
+
+  .led {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #4ade80;
+    box-shadow: 0 0 4px #4ade80;
+  }
+
+  .led.disconnected {
+    background: #ef4444;
+    box-shadow: none;
+  }
+
+  .endpoint {
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    background: #2a2a2a;
+    padding: 4px 10px;
+    border-radius: 4px;
+  }
+
+  .two-columns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0;
+    border-top: 1px solid #ddd;
+  }
+
+  .event-panel {
+    flex: 2;
+    border-right: 1px solid #ddd;
+    background: #fafafa;
+  }
+
+  .messages-panel {
+    flex: 3;
+    background: #fff;
+  }
+
+  .panel-title {
+    font-family: 'Courier New', monospace;
+    font-weight: bold;
+    font-size: 14px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    padding: 12px 16px;
+    background: #f0f0f0;
+    border-bottom: 2px solid #ddd;
+    color: #222;
+  }
+
+  .event-log {
+    height: 360px;
+    overflow-y: auto;
+    padding: 12px 14px;
+    font-family: 'Courier New', monospace;
+    font-size: 13px;
+    background: #fafafa;
+  }
+
+  .event-entry {
+    padding: 6px 0;
+    border-bottom: 1px solid #eee;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    color: #1a1a1a;
+  }
+
+  .event-time {
+    color: #666;
+    margin-right: 12px;
+  }
+
+  .event-tag {
+    display: inline-block;
+    font-weight: bold;
+    margin-right: 8px;
+  }
+
+  .event-tag.info { color: #0f5c8a; }
+  .event-tag.success { color: #166534; }
+  .event-tag.error { color: #b91c1c; }
+  .event-tag.warning { color: #b45309; }
+
+  .messages-list {
+    height: 360px;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .message-item {
+    border-left: 3px solid #111;
+    padding-left: 14px;
+    padding-bottom: 6px;
+  }
+
+  .message-system {
+    border-left-color: #888;
+    opacity: 0.75;
+  }
+
+  .message-header {
+    display: flex;
+    gap: 12px;
+    align-items: baseline;
+    margin-bottom: 4px;
+  }
+
+  .message-username {
+    font-weight: bold;
+    font-size: 15px;
+    color: #111;
+  }
+
+  .message-time {
+    font-family: 'Courier New', monospace;
+    font-size: 11px;
+    color: #666;
+  }
+
+  .message-text {
+    font-size: 16px;
+    color: #222;
+    word-break: break-word;
+  }
+
+  .system-text {
+    font-style: italic;
+    color: #555;
+  }
+
+  .composer {
+    padding: 18px 20px;
+    background: #fff;
+    border-top: 2px solid #111;
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+  }
+
+  .composer input {
+    flex: 4;
+    padding: 12px 16px;
+    font-family: Georgia, serif;
+    font-size: 16px;
+    border: 2px solid #ccc;
+    background: #fff;
+    transition: 0.1s linear;
+  }
+
+  .composer input:focus {
+    outline: none;
+    border-color: #111;
+  }
+
+  .composer button {
+    flex: 1;
+    background: #111;
+    color: white;
+    border: none;
+    padding: 0 20px;
+    font-family: 'Courier New', monospace;
+    font-size: 16px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: 0.1s linear;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+  }
+
+  .composer button:hover {
+    background: #333;
+  }
+
+  .status-footer {
+    background: #f5f5f5;
+    padding: 10px 20px;
+    border-top: 1px solid #ddd;
+    display: flex;
+    justify-content: space-between;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    color: #444;
+  }
+
+  pre {
+    font-family: 'Courier New', Courier, monospace;
+    font-size: 14px;
+    background: #f4f4f4;
+    border-left: 4px solid #111;
+    padding: 12px 16px;
+    margin: 12px 0;
+    overflow-x: auto;
+  }
+
+  .rule {
+    border: 2px solid #111;
+    padding: 14px 18px;
+    margin: 20px 0;
+    font-size: 15px;
+    background: #fefefe;
+  }
+
+  hr {
+    border: none;
+    border-top: 2px solid #ccc;
+    margin: 32px 0;
+  }
+</style>
+</head>
+<body>
+
+<h1>Scalable Chat · WebSocket + Redis PubSub</h1>
+<p class="subtitle">real-time broadcast · horizontally scalable with redis pub/sub</p>
+
+<div class="chat-container">
+  <div class="chat-header">
+    <h2>live channel</h2>
+    <div class="status-area">
+      <div class="led" id="wsStatusLed"></div>
+      <span id="connectionStateDisplay">connecting...</span>
+      <span class="endpoint">ws://localhost:3000</span>
+    </div>
+  </div>
+
+  <div class="two-columns">
+    <div class="event-panel">
+      <div class="panel-title">▶ system events (redis pub/sub)</div>
+      <div class="event-log" id="eventLog">
+        <div class="event-entry"><span class="event-time">--:--:--</span> <span class="event-tag info">●</span> waiting for connection</div>
+      </div>
+    </div>
+    <div class="messages-panel">
+      <div class="panel-title">💬 conversation</div>
+      <div class="messages-list" id="messagesContainer">
+        <div class="message-item message-system">
+          <div class="message-text system-text">no messages yet — start typing below</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="composer">
+    <input type="text" id="message-input" value="Hello from WebSocket" placeholder="type your message...">
+    <button id="button">send</button>
+  </div>
+  <div class="status-footer">
+    <span>🔁 redis pubsub · horizontal scale ready</span>
+    <span>✎ press Enter or click Send</span>
+  </div>
+</div>
+
+<div class="rule">
+  <strong>scalable architecture</strong><br>
+  messages are published to redis channel and broadcast to all connected WebSocket clients across multiple server instances.
+</div>
+
+<hr>
+
+<script>
+  (function() {
+    // ----- dom references -----
+    const wsStatusLed = document.getElementById("wsStatusLed");
+    const connectionStateSpan = document.getElementById("connectionStateDisplay");
+    const eventLogContainer = document.getElementById("eventLog");
+    const messagesContainer = document.getElementById("messagesContainer");
+    const messageInput = document.getElementById("message-input");
+    const sendButton = document.getElementById("button");
+
+    const WS_URL = "ws://localhost:3000";
+    let ws = null;
+    let reconnectAttempts = 0;
+    let reconnectTimeoutId = null;
+    let isManualClose = false;
+
+    // helper: add event to left log (clean, no emoji)
+    function addEventLog(level, title, detail) {
+      const logDiv = document.createElement("div");
+      logDiv.className = "event-entry";
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute:'2-digit', second:'2-digit' });
+      
+      let tagClass = "info";
+      let tagSymbol = "ℹ";
+      if (level === "error") {
+        tagClass = "error";
+        tagSymbol = "✖";
+      } else if (level === "success") {
+        tagClass = "success";
+        tagSymbol = "✓";
+      } else if (level === "warning") {
+        tagClass = "warning";
+        tagSymbol = "⚠";
+      } else {
+        tagClass = "info";
+        tagSymbol = "▶";
+      }
+      
+      logDiv.innerHTML = `<span class="event-time">[${timeStr}]</span> <span class="event-tag ${tagClass}">${tagSymbol}</span> <strong>${title}</strong> <span style="color:#555;">${detail}</span>`;
+      eventLogContainer.appendChild(logDiv);
+      eventLogContainer.scrollTop = eventLogContainer.scrollHeight;
+      
+      while (eventLogContainer.children.length > 150) {
+        eventLogContainer.removeChild(eventLogContainer.firstChild);
+      }
+    }
+
+    // escape html
+    function escapeHtml(str) {
+      if (!str) return "";
+      return str.replace(/[&<>]/g, function(m) {
+        if (m === '&') return '&amp;';
+        if (m === '<') return '&lt;';
+        if (m === '>') return '&gt;';
+        return m;
+      });
+    }
+
+    // append chat message
+    function appendMessage(username, text, isSystem = false) {
+      if (messagesContainer.children.length === 1 && messagesContainer.children[0].innerText.includes("no messages yet")) {
+        messagesContainer.innerHTML = "";
+      }
+      
+      const messageDiv = document.createElement("div");
+      messageDiv.className = "message-item";
+      if (isSystem) {
+        messageDiv.classList.add("message-system");
+      }
+      
+      const now = new Date();
+      const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute:'2-digit' });
+      
+      if (isSystem) {
+        messageDiv.innerHTML = `
+          <div class="message-header">
+            <span class="message-username" style="color:#555;">system</span>
+            <span class="message-time">${timeStr}</span>
+          </div>
+          <div class="message-text system-text">${escapeHtml(text)}</div>
+        `;
+      } else {
+        const displayName = (username && username.trim() !== "") ? username : "anonymous";
+        messageDiv.innerHTML = `
+          <div class="message-header">
+            <span class="message-username">${escapeHtml(displayName)}</span>
+            <span class="message-time">${timeStr}</span>
+          </div>
+          <div class="message-text">${escapeHtml(text)}</div>
+        `;
+      }
+      messagesContainer.appendChild(messageDiv);
+      messagesContainer.scrollTop = messagesContainer.scrollHeight;
+    }
+
+    function updateConnectionStatus(connected) {
+      if (connected) {
+        wsStatusLed.className = "led";
+        wsStatusLed.style.background = "#4ade80";
+        connectionStateSpan.innerHTML = "connected · redis pubsub active";
+        addEventLog("success", "connection", "websocket open, backend using redis pub/sub");
+      } else {
+        wsStatusLed.className = "led disconnected";
+        wsStatusLed.style.background = "#ef4444";
+        connectionStateSpan.innerHTML = "disconnected · reconnecting";
+      }
+    }
+
+    // connect websocket with auto reconnect
+    function connectWebSocket() {
+      if (reconnectTimeoutId) {
+        clearTimeout(reconnectTimeoutId);
+        reconnectTimeoutId = null;
+      }
+      try {
+        ws = new WebSocket(WS_URL);
+        addEventLog("info", "connecting", `attempt ${reconnectAttempts + 1} to ${WS_URL}`);
+        
+        ws.onopen = function() {
+          reconnectAttempts = 0;
+          updateConnectionStatus(true);
+          addEventLog("success", "socket open", "handshake complete, listening for broadcast");
+        };
+        
+        ws.onmessage = function(event) {
+          let rawData = event.data;
+          try {
+            const payload = JSON.parse(rawData);
+            if (payload.type === "chat" || payload.type === "message") {
+              const sender = payload.username || payload.sender || "User";
+              const content = payload.text || payload.content || payload.message || "empty";
+              appendMessage(sender, content, false);
+              addEventLog("info", "message", `${sender}: ${content.substring(0, 55)}`);
+            }
+            else if (payload.type === "broadcast") {
+              if (payload.event === "join") {
+                appendMessage("system", `${payload.username || "user"} joined the channel`, true);
+                addEventLog("info", "user join", `${payload.username} via redis pub/sub`);
+              } else if (payload.event === "leave") {
+                appendMessage("system", `${payload.username || "user"} left the channel`, true);
+                addEventLog("warning", "user left", `${payload.username} disconnected`);
+              } else {
+                if (payload.text || payload.content) {
+                  appendMessage(payload.username || "broadcast", payload.text || payload.content, false);
+                } else {
+                  addEventLog("info", "broadcast", JSON.stringify(payload).slice(0, 70));
+                }
+              }
+            }
+            else if (payload.type === "system") {
+              appendMessage("system", payload.text || payload.message || "system notification", true);
+              addEventLog("info", "system", payload.text || "");
+            }
+            else {
+              if (typeof rawData === "string" && !rawData.startsWith("{")) {
+                appendMessage("server", rawData, true);
+                addEventLog("info", "plain text", rawData.slice(0, 60));
+              } else {
+                addEventLog("info", "custom event", JSON.stringify(payload).slice(0, 70));
+                if (payload.message) appendMessage("server", payload.message, true);
+              }
+            }
+          } catch (e) {
+            const cleanText = rawData.substring(0, 250);
+            appendMessage("server", cleanText, true);
+            addEventLog("info", "raw text", cleanText.length > 60 ? cleanText.substring(0,60)+"..." : cleanText);
+          }
+        };
+        
+        ws.onerror = function(err) {
+          addEventLog("error", "socket error", "connection issue, will reconnect");
+          updateConnectionStatus(false);
+        };
+        
+        ws.onclose = function(event) {
+          updateConnectionStatus(false);
+          addEventLog("warning", "connection closed", `code ${event.code} — ${event.reason || "no reason"}`);
+          if (!isManualClose) {
+            const delay = Math.min(3000, 500 + (reconnectAttempts * 400));
+            reconnectAttempts++;
+            addEventLog("info", "reconnecting", `in ${delay/1000}s (attempt ${reconnectAttempts})`);
+            reconnectTimeoutId = setTimeout(() => {
+              connectWebSocket();
+            }, delay);
+          } else {
+            addEventLog("info", "manual close", "connection terminated");
+          }
+        };
+      } catch (err) {
+        addEventLog("error", "failed to create websocket", err.message);
+        reconnectTimeoutId = setTimeout(() => connectWebSocket(), 1500);
+      }
+    }
+    
+    // send message
+    function sendMessageToServer() {
+      let rawMessage = messageInput.value;
+      if (!rawMessage || rawMessage.trim() === "") {
+        addEventLog("warning", "empty message", "cannot send blank message");
+        messageInput.style.borderColor = "#b91c1c";
+        setTimeout(() => messageInput.style.borderColor = "#ccc", 400);
+        return;
+      }
+      const trimmedMsg = rawMessage.trim();
+      if (!ws || ws.readyState !== WebSocket.OPEN) {
+        addEventLog("error", "not connected", "websocket is not open, waiting for reconnect");
+        alert("connection lost. reconnecting automatically.");
+        return;
+      }
+      
+      const chatPayload = JSON.stringify({
+        type: "chat",
+        text: trimmedMsg,
+        username: "webuser",
+        timestamp: Date.now()
+      });
+      
+      try {
+        ws.send(chatPayload);
+        addEventLog("success", "message sent", `"${trimmedMsg.substring(0, 45)}"`);
+        messageInput.value = "";
+        messageInput.focus();
+      } catch (sendErr) {
+        addEventLog("error", "send failed", sendErr.message);
+      }
+    }
+    
+    // event handlers
+    function onSendClick(e) {
+      e.preventDefault();
+      sendMessageToServer();
+    }
+    
+    function onKeyPress(e) {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendMessageToServer();
+      }
+    }
+    
+    function init() {
+      eventLogContainer.innerHTML = `<div class="event-entry"><span class="event-time">--:--:--</span> <span class="event-tag info">▶</span> client ready, establishing websocket</div>`;
+      messagesContainer.innerHTML = `<div class="message-item message-system"><div class="message-text system-text">no messages yet — start typing below</div></div>`;
+      addEventLog("info", "client initialized", "ui ready, connecting to ws://localhost:3000");
+      
+      sendButton.addEventListener("click", onSendClick);
+      messageInput.addEventListener("keypress", onKeyPress);
+      
+      connectWebSocket();
+      
+      window.addEventListener("beforeunload", () => {
+        isManualClose = true;
+        if (ws && ws.readyState === WebSocket.OPEN) {
+          ws.close(1000, "page unload");
+        }
+        if (reconnectTimeoutId) {
+          clearTimeout(reconnectTimeoutId);
+        }
+      });
+    }
+    
+    if (sendButton) {
+      sendButton.removeAttribute("onclick");
+    }
+    init();
+  })();
+</script>
+
+<div style="margin-top: 48px; border-top: 2px solid #eee; padding-top: 24px;">
+  <h3 style="font-size: 24px; font-weight: bold;">protocol & backend notes</h3>
+  <pre>
+websocket message format (client -> server):
+{
+  "type": "chat",
+  "text": "message content",
+  "username": "webuser",
+  "timestamp": number
+}
+
+server broadcast (via redis pub/sub):
+{
+  "type": "chat",
+  "username": "User123",
+  "text": "broadcast to all instances",
+  "userId": 42,
+  "timestamp": 1703123456789
+}
+  </pre>
+  <div class="rule">
+    <strong>horizontal scaling with redis</strong><br>
+    each websocket server instance publishes chat messages to a redis channel. all instances subscribe to the same channel, enabling seamless broadcast across many server nodes.
+  </div>
+</div>
+
+</body>
+</html>
